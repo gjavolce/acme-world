@@ -17,6 +17,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -217,12 +218,146 @@ class TodoRepositoryTest {
         assertThat(updated.getCompleted()).isTrue();
     }
 
+    @Test
+    @DisplayName("should find overdue todos sorted by priority and created date")
+    void shouldFindOverdueTodos() throws InterruptedException {
+        LocalDate today = LocalDate.now();
+        LocalDate yesterday = today.minusDays(1);
+        LocalDate twoDaysAgo = today.minusDays(2);
+        
+        // Create overdue todos with different priorities
+        Todo highPriorityOverdue = createTodoWithDueDate("High Priority Overdue", Priority.HIGH, false, yesterday);
+        Thread.sleep(10);
+        Todo mediumPriorityOverdue = createTodoWithDueDate("Medium Priority Overdue", Priority.MEDIUM, false, twoDaysAgo);
+        Thread.sleep(10);
+        Todo lowPriorityOverdue = createTodoWithDueDate("Low Priority Overdue", Priority.LOW, false, yesterday);
+        
+        // Create a completed overdue todo (should NOT be returned)
+        createTodoWithDueDate("Completed Overdue", Priority.HIGH, true, yesterday);
+        
+        // Create a todo due today (should NOT be returned)
+        createTodoWithDueDate("Due Today", Priority.HIGH, false, today);
+        
+        // Create a future todo (should NOT be returned)
+        createTodoWithDueDate("Future Todo", Priority.HIGH, false, today.plusDays(5));
+        
+        List<Todo> overdueTodos = todoRepository.findOverdueByUserId(testUser.getId(), today);
+        
+        assertThat(overdueTodos).hasSize(3);
+        // Should be sorted by priority DESC (HIGH first), then createdAt ASC
+        assertThat(overdueTodos.get(0).getTitle()).isEqualTo("High Priority Overdue");
+        assertThat(overdueTodos.get(1).getTitle()).isEqualTo("Medium Priority Overdue");
+        assertThat(overdueTodos.get(2).getTitle()).isEqualTo("Low Priority Overdue");
+    }
+
+    @Test
+    @DisplayName("should find todos due today sorted by priority and created date")
+    void shouldFindDueTodayTodos() throws InterruptedException {
+        LocalDate today = LocalDate.now();
+        
+        // Create todos due today with different priorities
+        Todo highPriorityToday = createTodoWithDueDate("High Priority Today", Priority.HIGH, false, today);
+        Thread.sleep(10);
+        Todo mediumPriorityToday = createTodoWithDueDate("Medium Priority Today", Priority.MEDIUM, false, today);
+        Thread.sleep(10);
+        Todo lowPriorityToday = createTodoWithDueDate("Low Priority Today", Priority.LOW, false, today);
+        
+        // Create a completed todo due today (should NOT be returned)
+        createTodoWithDueDate("Completed Today", Priority.HIGH, true, today);
+        
+        // Create an overdue todo (should NOT be returned)
+        createTodoWithDueDate("Overdue Todo", Priority.HIGH, false, today.minusDays(1));
+        
+        // Create a future todo (should NOT be returned)
+        createTodoWithDueDate("Future Todo", Priority.HIGH, false, today.plusDays(1));
+        
+        List<Todo> dueTodayTodos = todoRepository.findDueTodayByUserId(testUser.getId(), today);
+        
+        assertThat(dueTodayTodos).hasSize(3);
+        // Should be sorted by priority DESC (HIGH first), then createdAt ASC
+        assertThat(dueTodayTodos.get(0).getTitle()).isEqualTo("High Priority Today");
+        assertThat(dueTodayTodos.get(1).getTitle()).isEqualTo("Medium Priority Today");
+        assertThat(dueTodayTodos.get(2).getTitle()).isEqualTo("Low Priority Today");
+    }
+
+    @Test
+    @DisplayName("should not return soft-deleted todos in overdue query")
+    void shouldNotReturnSoftDeletedOverdueTodos() {
+        LocalDate today = LocalDate.now();
+        LocalDate yesterday = today.minusDays(1);
+        
+        Todo activeTodo = createTodoWithDueDate("Active Overdue", Priority.HIGH, false, yesterday);
+        Todo deletedTodo = createTodoWithDueDate("Deleted Overdue", Priority.HIGH, false, yesterday);
+        deletedTodo.setDeletedAt(LocalDateTime.now());
+        todoRepository.save(deletedTodo);
+        
+        List<Todo> overdueTodos = todoRepository.findOverdueByUserId(testUser.getId(), today);
+        
+        assertThat(overdueTodos).hasSize(1);
+        assertThat(overdueTodos.get(0).getTitle()).isEqualTo("Active Overdue");
+    }
+
+    @Test
+    @DisplayName("should not return soft-deleted todos in due today query")
+    void shouldNotReturnSoftDeletedDueTodayTodos() {
+        LocalDate today = LocalDate.now();
+        
+        Todo activeTodo = createTodoWithDueDate("Active Today", Priority.HIGH, false, today);
+        Todo deletedTodo = createTodoWithDueDate("Deleted Today", Priority.HIGH, false, today);
+        deletedTodo.setDeletedAt(LocalDateTime.now());
+        todoRepository.save(deletedTodo);
+        
+        List<Todo> dueTodayTodos = todoRepository.findDueTodayByUserId(testUser.getId(), today);
+        
+        assertThat(dueTodayTodos).hasSize(1);
+        assertThat(dueTodayTodos.get(0).getTitle()).isEqualTo("Active Today");
+    }
+
+    @Test
+    @DisplayName("should return empty list when no overdue todos exist")
+    void shouldReturnEmptyListWhenNoOverdueTodos() {
+        LocalDate today = LocalDate.now();
+        
+        // Create only future and due-today todos
+        createTodoWithDueDate("Future Todo", Priority.HIGH, false, today.plusDays(5));
+        createTodoWithDueDate("Due Today", Priority.HIGH, false, today);
+        
+        List<Todo> overdueTodos = todoRepository.findOverdueByUserId(testUser.getId(), today);
+        
+        assertThat(overdueTodos).isEmpty();
+    }
+
+    @Test
+    @DisplayName("should return empty list when no todos due today exist")
+    void shouldReturnEmptyListWhenNoDueTodayTodos() {
+        LocalDate today = LocalDate.now();
+        
+        // Create only overdue and future todos
+        createTodoWithDueDate("Overdue Todo", Priority.HIGH, false, today.minusDays(1));
+        createTodoWithDueDate("Future Todo", Priority.HIGH, false, today.plusDays(1));
+        
+        List<Todo> dueTodayTodos = todoRepository.findDueTodayByUserId(testUser.getId(), today);
+        
+        assertThat(dueTodayTodos).isEmpty();
+    }
+
     private Todo createTodo(String title, Priority priority, boolean completed) {
         Todo todo = Todo.builder()
                 .user(testUser)
                 .title(title)
                 .priority(priority)
                 .completed(completed)
+                .build();
+        return todoRepository.save(todo);
+    }
+
+    private Todo createTodoWithDueDate(String title, Priority priority, boolean completed, LocalDate dueDate) {
+        Todo todo = Todo.builder()
+                .user(testUser)
+                .title(title)
+                .priority(priority)
+                .completed(completed)
+                .dueDate(dueDate)
                 .build();
         return todoRepository.save(todo);
     }

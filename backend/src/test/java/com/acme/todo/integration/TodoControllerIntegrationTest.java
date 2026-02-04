@@ -700,4 +700,188 @@ class TodoControllerIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$[0].actionType").value("DELETED"))
                 .andExpect(jsonPath("$[1].actionType").value("CREATED"));
     }
+
+    @Test
+    @DisplayName("Should get overdue todos")
+    void shouldGetOverdueTodos() throws Exception {
+        // Create an overdue todo (due date in the past)
+        CreateTodoRequest overdueRequest = CreateTodoRequest.builder()
+                .title("Overdue Task")
+                .description("This task is overdue")
+                .priority("HIGH")
+                .dueDate(LocalDate.now().minusDays(2))
+                .build();
+
+        mockMvc.perform(post(getBaseUrl() + "/todos")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(asJson(overdueRequest)))
+                .andExpect(status().isCreated());
+
+        // Create a todo due today (should NOT appear in overdue)
+        CreateTodoRequest dueTodayRequest = CreateTodoRequest.builder()
+                .title("Due Today Task")
+                .priority("MEDIUM")
+                .dueDate(LocalDate.now())
+                .build();
+
+        mockMvc.perform(post(getBaseUrl() + "/todos")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(asJson(dueTodayRequest)))
+                .andExpect(status().isCreated());
+
+        // Get overdue todos
+        mockMvc.perform(get(getBaseUrl() + "/todos/overdue")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[?(@.title == 'Overdue Task')]").exists())
+                .andExpect(jsonPath("$[?(@.title == 'Due Today Task')]").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("Should get todos due today")
+    void shouldGetTodosDueToday() throws Exception {
+        // Create a todo due today
+        CreateTodoRequest dueTodayRequest = CreateTodoRequest.builder()
+                .title("Due Today Integration Test")
+                .description("This task is due today")
+                .priority("HIGH")
+                .dueDate(LocalDate.now())
+                .build();
+
+        mockMvc.perform(post(getBaseUrl() + "/todos")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(asJson(dueTodayRequest)))
+                .andExpect(status().isCreated());
+
+        // Create an overdue todo (should NOT appear in due today)
+        CreateTodoRequest overdueRequest = CreateTodoRequest.builder()
+                .title("Overdue Integration Test")
+                .priority("MEDIUM")
+                .dueDate(LocalDate.now().minusDays(1))
+                .build();
+
+        mockMvc.perform(post(getBaseUrl() + "/todos")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(asJson(overdueRequest)))
+                .andExpect(status().isCreated());
+
+        // Get todos due today
+        mockMvc.perform(get(getBaseUrl() + "/todos/due-today")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[?(@.title == 'Due Today Integration Test')]").exists())
+                .andExpect(jsonPath("$[?(@.title == 'Overdue Integration Test')]").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("Should return empty list when no overdue todos exist")
+    void shouldReturnEmptyListForOverdueWhenNoneExist() throws Exception {
+        // Create only future todos
+        CreateTodoRequest futureRequest = CreateTodoRequest.builder()
+                .title("Future Task")
+                .priority("LOW")
+                .dueDate(LocalDate.now().plusDays(10))
+                .build();
+
+        mockMvc.perform(post(getBaseUrl() + "/todos")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(asJson(futureRequest)))
+                .andExpect(status().isCreated());
+
+        // Get overdue todos - should be empty or not contain the future task
+        mockMvc.perform(get(getBaseUrl() + "/todos/overdue")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[?(@.title == 'Future Task')]").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("Should return 401 for overdue endpoint without authentication")
+    void shouldReturn401ForOverdueWithoutAuth() throws Exception {
+        mockMvc.perform(get(getBaseUrl() + "/todos/overdue"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Should return 401 for due-today endpoint without authentication")
+    void shouldReturn401ForDueTodayWithoutAuth() throws Exception {
+        mockMvc.perform(get(getBaseUrl() + "/todos/due-today"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Should not return completed todos in overdue list")
+    void shouldNotReturnCompletedOverdueTodos() throws Exception {
+        // Create an overdue todo
+        CreateTodoRequest overdueRequest = CreateTodoRequest.builder()
+                .title("Completed Overdue Task")
+                .priority("HIGH")
+                .dueDate(LocalDate.now().minusDays(1))
+                .build();
+
+        MvcResult createResult = mockMvc.perform(post(getBaseUrl() + "/todos")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(asJson(overdueRequest)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        TodoResponse created = objectMapper.readValue(
+                createResult.getResponse().getContentAsString(),
+                TodoResponse.class
+        );
+
+        // Mark it as completed
+        mockMvc.perform(patch(getBaseUrl() + "/todos/" + created.getId() + "/toggle")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk());
+
+        // Get overdue todos - completed todo should not appear
+        mockMvc.perform(get(getBaseUrl() + "/todos/overdue")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.title == 'Completed Overdue Task')]").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("Should not return completed todos in due-today list")
+    void shouldNotReturnCompletedDueTodayTodos() throws Exception {
+        // Create a todo due today
+        CreateTodoRequest dueTodayRequest = CreateTodoRequest.builder()
+                .title("Completed Due Today Task")
+                .priority("HIGH")
+                .dueDate(LocalDate.now())
+                .build();
+
+        MvcResult createResult = mockMvc.perform(post(getBaseUrl() + "/todos")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(asJson(dueTodayRequest)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        TodoResponse created = objectMapper.readValue(
+                createResult.getResponse().getContentAsString(),
+                TodoResponse.class
+        );
+
+        // Mark it as completed
+        mockMvc.perform(patch(getBaseUrl() + "/todos/" + created.getId() + "/toggle")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk());
+
+        // Get due-today todos - completed todo should not appear
+        mockMvc.perform(get(getBaseUrl() + "/todos/due-today")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.title == 'Completed Due Today Task')]").doesNotExist());
+    }
 }

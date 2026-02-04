@@ -37,6 +37,24 @@ public class TodoController {
                 todoService.getAllTodos(userDetails.getUsername(), completed, priority));
     }
 
+    @GetMapping("/overdue")
+    @Operation(summary = "Get overdue todos",
+               description = "Returns all incomplete todos with a due date before today. " +
+                            "Sorted by priority (HIGH first), then by creation date (oldest first).")
+    public ResponseEntity<List<TodoResponse>> getOverdueTodos(
+            @AuthenticationPrincipal UserDetails userDetails) {
+        return ResponseEntity.ok(todoService.getOverdueTodos(userDetails.getUsername()));
+    }
+
+    @GetMapping("/due-today")
+    @Operation(summary = "Get todos due today",
+               description = "Returns all incomplete todos with a due date equal to today. " +
+                            "Sorted by priority (HIGH first), then by creation date (oldest first).")
+    public ResponseEntity<List<TodoResponse>> getDueTodayTodos(
+            @AuthenticationPrincipal UserDetails userDetails) {
+        return ResponseEntity.ok(todoService.getDueTodayTodos(userDetails.getUsername()));
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Get a specific todo by ID")
     public ResponseEntity<TodoResponse> getTodoById(

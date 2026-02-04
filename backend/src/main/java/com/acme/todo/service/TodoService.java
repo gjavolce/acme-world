@@ -22,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -81,6 +82,46 @@ public class TodoService {
         
         return auditLogs.stream()
                 .map(TodoAuditLogResponse::fromEntity)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Retrieves all overdue todos for a user.
+     * Overdue todos have a due date before today, are not completed, and not deleted.
+     * Results are sorted by priority (HIGH first), then by creation date (oldest first).
+     *
+     * @param username the username of the requesting user
+     * @return list of overdue todos
+     */
+    @Transactional(readOnly = true)
+    public List<TodoResponse> getOverdueTodos(String username) {
+        User user = getUserByUsername(username);
+        LocalDate today = LocalDate.now();
+        
+        List<Todo> todos = todoRepository.findOverdueByUserId(user.getId(), today);
+        
+        return todos.stream()
+                .map(TodoResponse::fromEntity)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Retrieves all todos due today for a user.
+     * Due today todos have a due date equal to today, are not completed, and not deleted.
+     * Results are sorted by priority (HIGH first), then by creation date (oldest first).
+     *
+     * @param username the username of the requesting user
+     * @return list of todos due today
+     */
+    @Transactional(readOnly = true)
+    public List<TodoResponse> getDueTodayTodos(String username) {
+        User user = getUserByUsername(username);
+        LocalDate today = LocalDate.now();
+        
+        List<Todo> todos = todoRepository.findDueTodayByUserId(user.getId(), today);
+        
+        return todos.stream()
+                .map(TodoResponse::fromEntity)
                 .collect(Collectors.toList());
     }
 

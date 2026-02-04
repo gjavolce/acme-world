@@ -268,6 +268,110 @@ class TodoServiceTest {
     }
 
     @Nested
+    @DisplayName("getOverdueTodos")
+    class GetOverdueTodosTests {
+
+        @Test
+        @DisplayName("should return overdue todos for user")
+        void shouldReturnOverdueTodos() {
+            Todo overdueTodo = Todo.builder()
+                    .user(testUser)
+                    .title("Overdue Task")
+                    .completed(false)
+                    .priority(Priority.HIGH)
+                    .dueDate(LocalDate.now().minusDays(1))
+                    .build();
+            overdueTodo.setId(2L);
+            overdueTodo.setCreatedAt(LocalDateTime.now());
+            overdueTodo.setUpdatedAt(LocalDateTime.now());
+
+            when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(testUser));
+            when(todoRepository.findOverdueByUserId(eq(1L), any(LocalDate.class)))
+                    .thenReturn(List.of(overdueTodo));
+
+            List<TodoResponse> result = todoService.getOverdueTodos("testuser");
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).getTitle()).isEqualTo("Overdue Task");
+            verify(todoRepository).findOverdueByUserId(eq(1L), any(LocalDate.class));
+        }
+
+        @Test
+        @DisplayName("should return empty list when no overdue todos exist")
+        void shouldReturnEmptyListWhenNoOverdueTodos() {
+            when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(testUser));
+            when(todoRepository.findOverdueByUserId(eq(1L), any(LocalDate.class)))
+                    .thenReturn(List.of());
+
+            List<TodoResponse> result = todoService.getOverdueTodos("testuser");
+
+            assertThat(result).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should throw ResourceNotFoundException for non-existent user")
+        void shouldThrowForNonExistentUser() {
+            when(userRepository.findByUsername("unknown")).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> todoService.getOverdueTodos("unknown"))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .hasMessageContaining("User not found");
+        }
+    }
+
+    @Nested
+    @DisplayName("getDueTodayTodos")
+    class GetDueTodayTodosTests {
+
+        @Test
+        @DisplayName("should return todos due today for user")
+        void shouldReturnDueTodayTodos() {
+            Todo dueTodayTodo = Todo.builder()
+                    .user(testUser)
+                    .title("Due Today Task")
+                    .completed(false)
+                    .priority(Priority.MEDIUM)
+                    .dueDate(LocalDate.now())
+                    .build();
+            dueTodayTodo.setId(3L);
+            dueTodayTodo.setCreatedAt(LocalDateTime.now());
+            dueTodayTodo.setUpdatedAt(LocalDateTime.now());
+
+            when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(testUser));
+            when(todoRepository.findDueTodayByUserId(eq(1L), any(LocalDate.class)))
+                    .thenReturn(List.of(dueTodayTodo));
+
+            List<TodoResponse> result = todoService.getDueTodayTodos("testuser");
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).getTitle()).isEqualTo("Due Today Task");
+            verify(todoRepository).findDueTodayByUserId(eq(1L), any(LocalDate.class));
+        }
+
+        @Test
+        @DisplayName("should return empty list when no todos due today exist")
+        void shouldReturnEmptyListWhenNoDueTodayTodos() {
+            when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(testUser));
+            when(todoRepository.findDueTodayByUserId(eq(1L), any(LocalDate.class)))
+                    .thenReturn(List.of());
+
+            List<TodoResponse> result = todoService.getDueTodayTodos("testuser");
+
+            assertThat(result).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should throw ResourceNotFoundException for non-existent user")
+        void shouldThrowForNonExistentUser() {
+            when(userRepository.findByUsername("unknown")).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> todoService.getDueTodayTodos("unknown"))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .hasMessageContaining("User not found");
+        }
+    }
+
+    @Nested
     @DisplayName("getTodoById")
     class GetTodoByIdTests {
 
